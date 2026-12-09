@@ -11,7 +11,7 @@ step() { printf '\n=== %s\n' "$*"; }
 
 step "E6: billing-MCP (standalone)"
 python3 -m venv "$WORK/e6-venv"
-"$WORK/e6-venv/bin/pip" install -q -r "$ROOT/e6/requirements.txt"
+"$WORK/e6-venv/bin/pip" install -q --disable-pip-version-check -r "$ROOT/e6/requirements.txt"
 (cd "$ROOT/e6" && "$WORK/e6-venv/bin/python" -m pytest -q -p no:cacheprovider)
 
 step "Fetch ABCA @ $ABCA_SHA"
@@ -23,10 +23,12 @@ cp "$ROOT/e1/create-orchestration.ts" "$WORK/abca/cdk/src/handlers/"
 cp "$ROOT/e1/create-orchestration.test.ts" "$WORK/abca/cdk/test/handlers/"
 # Only the cdk and cli workspaces are needed; skip docs and web.
 (cd "$WORK/abca" && node -e "const f='package.json',p=require('./'+f);p.workspaces=['cdk','cli'];require('fs').writeFileSync(f,JSON.stringify(p,null,2))" \
-  && corepack yarn@1.22.22 install --silent --ignore-scripts)
+  && corepack yarn@1.22.22 install --silent --ignore-scripts >/dev/null 2>&1 \
+  || { echo 'yarn install failed: run it in .work/abca to see why'; exit 1; })
 (cd "$WORK/abca/cdk" && npx tsc --noEmit -p tsconfig.typecheck.json && echo "type-check: ok" \
   && npx eslint src/handlers/create-orchestration.ts test/handlers/create-orchestration.test.ts && echo "eslint: ok" \
-  && npx jest test/handlers/create-orchestration.test.ts test/handlers/linear-webhook-processor-orchestration.test.ts --coverage=false)
+  && npx jest test/handlers/create-orchestration.test.ts test/handlers/linear-webhook-processor-orchestration.test.ts --coverage=false --silent 2>&1 \
+     | { grep -v '^{"level"' || true; })  # ABCA's tests log JSON to stdout; show only results
 git -C "$WORK/abca" checkout -q -- package.json
 
 step "D2: draft PR on a red build, ABCA agent tests"
