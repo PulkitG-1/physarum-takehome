@@ -1,0 +1,11 @@
+# agentic-platform/.github/CODEOWNERS (NEW). Copies ABCA's rule (abca/.github/CODEOWNERS):
+# what steers or gates an agent needs an owner's review, even when an agent opened the PR.
+# The team name is a placeholder.
+.github/            @agentic-platform-admins
+AGENTS.md           @agentic-platform-admins
+**/AGENTS.md        @agentic-platform-admins
+CLAUDE.md           @agentic-platform-admins
+.claude/            @agentic-platform-admins
+Makefile            @agentic-platform-admins
+pyproject.toml      @agentic-platform-admins
+uv.lock             @agentic-platform-admins

@@ -1,0 +1,121 @@
+--- a/agent/src/post_hooks.py
++++ b/agent/src/post_hooks.py
+@@ -654,7 +654,21 @@
+             f"{stderr_msg} — PR remains based on '{current_base}'",
+         )
+ 
++
++def _create_pr(create_cmd: list[str], *, draft: bool, cwd: str):
++    """Run ``gh pr create``, as a draft when ``draft`` is set.
+ 
++    ``draft`` means the agent turned a green build red: a draft can't merge until a
++    human marks it ready. It is not set when the repo was already red (then every
++    PR would be a draft). If drafts are unavailable, fall back to a normal PR.
++    """
++    if draft:
++        result = run_cmd([*create_cmd, "--draft"], label="create-draft-pr", cwd=cwd, check=False)
++        if result.returncode == 0:
++            return result
++    return run_cmd(create_cmd, label="create-pr", cwd=cwd, check=False)
++
++
+ def ensure_pr(
+     config: TaskConfig,
+     setup: RepoSetup,
+@@ -815,26 +829,23 @@
+     )
+ 
+     log("POST", f"Creating PR: {pr_title}")
+-    pr_result = run_cmd(
+-        [
+-            "gh",
+-            "pr",
+-            "create",
+-            "--repo",
+-            config.repo_url,
+-            "--head",
+-            branch,
+-            "--base",
+-            default_branch,
+-            "--title",
+-            pr_title,
+-            "--body",
+-            pr_body,
+-        ],
+-        label="create-pr",
+-        cwd=repo_dir,
+-        check=False,
+-    )
++    create_cmd = [
++        "gh",
++        "pr",
++        "create",
++        "--repo",
++        config.repo_url,
++        "--head",
++        branch,
++        "--base",
++        default_branch,
++        "--title",
++        pr_title,
++        "--body",
++        pr_body,
++    ]
++    draft = build_passed is False and setup.build_before
++    pr_result = _create_pr(create_cmd, draft=draft, cwd=repo_dir)
+     if pr_result.returncode == 0:
+         pr_url = pr_result.stdout.strip()
+         log("POST", f"PR created: {pr_url}")
+--- a/agent/tests/test_post_hooks.py
++++ b/agent/tests/test_post_hooks.py
+@@ -380,7 +380,50 @@
+         )
+         assert url is None
+         assert "create-pr" not in run_cmd.labels()
++
++    @staticmethod
++    def _create(monkeypatch, run_cmd, build_passed, build_before):
++        def responder(cmd):
++            if "view" in cmd:
++                return _cp(returncode=1, stderr="no pr")
++            if "log" in cmd:
++                return _cp(returncode=0, stdout="feat: x\n")
++            return _cp()
+ 
++        monkeypatch.setattr(post_hooks, "ensure_pushed", lambda d, b: True)
++        monkeypatch.setattr(
++            post_hooks.subprocess, "run", _SubprocessRunRecorder(responder=responder)
++        )
++        monkeypatch.setattr(post_hooks, "run_cmd", run_cmd)
++        return post_hooks.ensure_pr(
++            _config(),
++            _setup(build_before=build_before),
++            build_passed=build_passed,
++            lint_passed=True,
++            strategy="create",
++        )
++
++    @pytest.mark.parametrize(
++        ("build_passed", "build_before", "draft"),
++        [(False, True, True), (True, True, False), (None, True, False), (False, False, False)],
++    )
++    def test_draft_only_when_agent_broke_the_build(
++        self, monkeypatch, build_passed, build_before, draft
++    ):
++        url = "https://github.com/o/r/pull/1"
++        run_cmd = _RunCmdRecorder(stdouts={"create-draft-pr": url, "create-pr": url})
++        assert self._create(monkeypatch, run_cmd, build_passed, build_before) == url
++        assert ("create-draft-pr" in run_cmd.labels()) is draft
++        if draft:
++            assert "--draft" in run_cmd.cmd_for("create-draft-pr")
++        assert ("create-pr" in run_cmd.labels()) is not draft
++
++    def test_draft_unavailable_falls_back_to_normal_pr(self, monkeypatch):
++        url = "https://github.com/o/r/pull/1"
++        run_cmd = _RunCmdRecorder(returncodes={"create-draft-pr": 1}, stdouts={"create-pr": url})
++        assert self._create(monkeypatch, run_cmd, False, True) == url
++        assert "--draft" not in run_cmd.cmd_for("create-pr")
++
+     def test_creates_pr_with_body_basics(self, monkeypatch):
+         # No existing PR; commits present; gh pr create succeeds.
+         def responder(cmd):
