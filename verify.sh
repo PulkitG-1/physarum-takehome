@@ -14,20 +14,24 @@ python3 -m venv "$WORK/e6-venv"
 "$WORK/e6-venv/bin/pip" install -q --disable-pip-version-check -r "$ROOT/e6/requirements.txt"
 (cd "$ROOT/e6" && "$WORK/e6-venv/bin/python" -m pytest -q -p no:cacheprovider)
 
+step "J2: the AI's insecure tool vs E6 (standalone)"
+(cd "$ROOT/j2" && "$WORK/e6-venv/bin/python" -m pytest -q -p no:cacheprovider)
+
 step "Fetch ABCA @ $ABCA_SHA"
 if [ ! -d "$WORK/abca/.git" ]; then git clone -q "$ABCA_URL" "$WORK/abca"; fi
 git -C "$WORK/abca" checkout -q -f "$ABCA_SHA" && git -C "$WORK/abca" clean -qfdx -e node_modules
 
-step "E1: POST /orchestrations, inside ABCA's cdk package"
+step "E1 and J1, inside ABCA's cdk package"
 cp "$ROOT/e1/create-orchestration.ts" "$WORK/abca/cdk/src/handlers/"
 cp "$ROOT/e1/create-orchestration.test.ts" "$WORK/abca/cdk/test/handlers/"
+cp "$ROOT/j1/j1-dependency.test.ts" "$WORK/abca/cdk/test/handlers/shared/"
 # Only the cdk and cli workspaces are needed; skip docs and web.
 (cd "$WORK/abca" && node -e "const f='package.json',p=require('./'+f);p.workspaces=['cdk','cli'];require('fs').writeFileSync(f,JSON.stringify(p,null,2))" \
   && corepack yarn@1.22.22 install --silent --ignore-scripts >/dev/null 2>&1 \
   || { echo 'yarn install failed: run it in .work/abca to see why'; exit 1; })
 (cd "$WORK/abca/cdk" && npx tsc --noEmit -p tsconfig.typecheck.json && echo "type-check: ok" \
-  && npx eslint src/handlers/create-orchestration.ts test/handlers/create-orchestration.test.ts && echo "eslint: ok" \
-  && npx jest test/handlers/create-orchestration.test.ts test/handlers/linear-webhook-processor-orchestration.test.ts --coverage=false --silent 2>&1 \
+  && npx eslint src/handlers/create-orchestration.ts test/handlers/create-orchestration.test.ts test/handlers/shared/j1-dependency.test.ts && echo "eslint: ok" \
+  && npx jest test/handlers/create-orchestration.test.ts test/handlers/shared/j1-dependency.test.ts test/handlers/linear-webhook-processor-orchestration.test.ts --coverage=false --silent 2>&1 \
      | { grep -v '^{"level"' || true; })  # ABCA's tests log JSON to stdout; show only results
 git -C "$WORK/abca" checkout -q -- package.json
 

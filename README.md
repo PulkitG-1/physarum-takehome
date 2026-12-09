@@ -10,6 +10,8 @@ Built against two public AWS samples, without modifying them:
 |---|---|---|---|
 | E1 | [`e1/`](e1/) | `POST /orchestrations`: run tasks in dependency order on ABCA's existing DAG engine | 4 jest + ABCA's 98 orchestration tests |
 | E6 | [`e6/`](e6/) | billing-MCP: a read-only `get_invoice` tool, scoped to the caller's own invoices | 20 pytest |
+| J1 | [`j1/`](j1/) | Three tests that any "B depends on A" design must pass, run against ABCA's real engine | 5 jest |
+| J2 | [`j2/`](j2/) | The AI's insecure tool, and each attack run against it and against E6 | 5 pytest |
 | D2 | [`d2/`](d2/) | PR checks for agentic-platform, CODEOWNERS, and an ABCA patch that drafts a PR when the agent breaks the build | 57 pytest (5 new) |
 
 ## Run everything
@@ -18,8 +20,8 @@ Built against two public AWS samples, without modifying them:
 ./verify.sh
 ```
 
-- E6 runs on its own.
-- E1 and D2 are copied into a fresh clone of ABCA at `681770d5` (under `.work/`) and run with ABCA's own type-check, lint and tests.
+- E6 and J2 run on their own.
+- E1, J1 and D2 are copied into a fresh clone of ABCA at `681770d5` (under `.work/`) and run with ABCA's own type-check, lint and tests.
 - Needs `git`, Node 22 or 24 with corepack, Python 3.11+, and `uv`.
 
 Each folder's README says what the code does, how to run it alone, and what it doesn't cover.
