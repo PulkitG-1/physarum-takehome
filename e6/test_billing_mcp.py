@@ -161,3 +161,34 @@ async def test_model_sees_only_get_invoice_with_the_id_pattern():
     assert [t.name for t in tools] == ["get_invoice"]
     assert tools[0].inputSchema["properties"]["invoice_id"]["pattern"] == b.ID_PATTERN
     assert set(tools[0].inputSchema["required"]) == {"invoice_id"}  # no customer or user field for the model to fill
+
+
+async def _post_tool(client: httpx.AsyncClient, auth: str | None) -> dict:
+    """One tools/call with no initialize and no mcp-session-id, as a request landing on a fresh replica would."""
+    headers = {"accept": "application/json, text/event-stream", **({"authorization": auth} if auth else {})}
+    body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": {"name": "get_invoice", "arguments": {"invoice_id": "inv_AAAA1111"}}}
+    r = await client.post("/mcp", headers=headers, json=body)
+    assert r.status_code == 200, r.text
+    data = next(line.removeprefix("data: ") for line in r.text.splitlines() if line.startswith("data: "))
+    return json.loads(data)["result"]
+
+
+async def test_served_on_8080_stateless_with_health(monkeypatch):
+    assert (b.mcp.settings.host, b.mcp.settings.port, b.mcp.settings.stateless_http) == ("0.0.0.0", 8080, True)
+    monkeypatch.setenv("JWT_PUBLIC_KEY", PUBLIC.decode())
+    stub = Stub(lambda req: asyncio.sleep(0, httpx.Response(200, json=invoice("cus_A"))))
+    monkeypatch.setattr(b, "_pool", stub.client())
+    app = b.mcp.streamable_http_app()
+    async with b.mcp.session_manager.run(), httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://billing-mcp") as client:
+        assert (await client.get("/health")).text == "ok"
+        own = await _post_tool(client, f"Bearer {token()}")  # the user's token reaches the tool through HTTP
+        anon = await _post_tool(client, None)
+    assert own["isError"] is False and json.loads(own["content"][0]["text"])["invoice"]["invoice_id"] == "inv_AAAA1111"
+    assert anon["isError"] is True and json.loads(anon["content"][0]["text"])["error"]["code"] == "unauthenticated"
+    assert len(stub.calls) == 1  # the anonymous call never reached billing
+
+
+async def test_unset_public_key_fails_closed():
+    assert b.caller_from_token(token(), None) is None  # PyJWT raises TypeError here, not PyJWTError

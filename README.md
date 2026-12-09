@@ -9,7 +9,7 @@ Built against two public AWS samples, without modifying them:
 | Item | Folder | What it is | Tests |
 |---|---|---|---|
 | E1 | [`e1/`](e1/) | `POST /orchestrations`: run tasks in dependency order on ABCA's existing DAG engine | 4 jest + ABCA's 98 orchestration tests |
-| E6 | [`e6/`](e6/) | billing-MCP: a read-only `get_invoice` tool, scoped to the caller's own invoices | 18 pytest |
+| E6 | [`e6/`](e6/) | billing-MCP: a read-only `get_invoice` tool, scoped to the caller's own invoices | 20 pytest |
 | D2 | [`d2/`](d2/) | PR checks for agentic-platform, CODEOWNERS, and an ABCA patch that drafts a PR when the agent breaks the build | 57 pytest (5 new) |
 
 ## Run everything

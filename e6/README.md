@@ -12,11 +12,12 @@
   - reading stops at 64 KiB;
   - field allowlist, at most 20 line items, markup stripped.
 - **Logs:** the validated id, `sub`, the outcome and the latency. Never the raw input.
+- **Serving:** `0.0.0.0:8080`, stateless (any replica can serve any call), `GET /health`, matching agentic-platform's `mcp-server` Helm chart. Refuses to start without its public key and service token.
 
 ## Run
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt && .venv/bin/pytest -q
 ```
-18 tests against a stub billing API (`httpx.MockTransport`). `mcp==1.26.0` is the version agentic-platform locks. Mutation check: 10 deliberate bugs, and each one fails a test.
+20 tests against a stub billing API (`httpx.MockTransport`), including one over real streamable HTTP with no session id. `mcp==1.26.0` is the version agentic-platform locks. Mutation check: 13 deliberate bugs, and each one fails a test.
 
 **Simplified:** the token-signing public key comes from an environment variable, not Cognito's key-set URL.

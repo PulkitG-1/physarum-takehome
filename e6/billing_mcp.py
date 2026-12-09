@@ -6,6 +6,7 @@ import httpx, jwt
 from mcp.server.fastmcp import Context, FastMCP
 from mcp.types import CallToolResult, TextContent
 from pydantic import Field
+from starlette.responses import PlainTextResponse
 
 BILLING_URL = os.getenv("BILLING_API_URL", "http://billing.internal")
 USER_CLIENT_ID = os.getenv("COGNITO_USER_CLIENT_ID", "user-client")
@@ -27,7 +28,7 @@ class Caller:
 def caller_from_token(token: str | None, key) -> Caller | None:  # shape of token_auth_converter.py
     try:
         c = jwt.decode(token, key, algorithms=["RS256"], issuer=ISSUER, options={"verify_aud": False}) if token else {}
-    except jwt.PyJWTError:
+    except (jwt.PyJWTError, TypeError, ValueError):  # TypeError: no public key configured; fail closed
         return None
     ok = (c.get("token_use") == "access" and c.get("client_id") == USER_CLIENT_ID  # rejects M2M and other clients
           and SCOPE in str(c.get("scope", "")).split() and c.get("sub") and c.get(CUSTOMER_CLAIM))
@@ -99,6 +100,8 @@ async def get_invoice(invoice_id: str, caller: Caller | None, client: httpx.Asyn
             status, body = await asyncio.wait_for(
                 _fetch(client or _shared_client(), f"/invoices/{invoice_id}", caller.customer_id), total_s)
             inv = json.loads(body) if status == 200 else None
+            if inv is not None and not isinstance(inv, dict):
+                raise ValueError("invoice is not a JSON object")
             if status in (403, 404) or (inv is not None and inv.get("customer_id") != caller.customer_id):
                 outcome = "invoice_not_found"  # missing, not yours, or no owner field: one answer
             elif inv is None:  # 5xx after retries is worth retrying later; any other 4xx is not
@@ -115,7 +118,12 @@ async def get_invoice(invoice_id: str, caller: Caller | None, client: httpx.Asyn
                              "outcome": outcome, "latency_ms": round((time.monotonic() - start) * 1000)}))
     return {"error": {"code": outcome, "retryable": outcome == "upstream_unavailable"}}
 
-mcp = FastMCP("billing")
+# 0.0.0.0:8080 matches the mcp-server chart (Service targetPort, probes); stateless so any replica can serve any call.
+mcp = FastMCP("billing", host="0.0.0.0", port=8080, stateless_http=True)  # noqa: S104
+
+@mcp.custom_route("/health", methods=["GET"])  # chart probes GET /health (values.yaml:79-81)
+async def health(_request) -> PlainTextResponse:
+    return PlainTextResponse("ok")
 
 @mcp.tool(name="get_invoice", description="Read one invoice that belongs to the signed-in customer. Read-only.")
 async def get_invoice_tool(invoice_id: Annotated[str, Field(pattern=ID_PATTERN)], ctx: Context) -> CallToolResult:
@@ -125,4 +133,6 @@ async def get_invoice_tool(invoice_id: Annotated[str, Field(pattern=ID_PATTERN)]
     return CallToolResult(content=[TextContent(type="text", text=json.dumps(result))], isError="error" in result)
 
 if __name__ == "__main__":
+    if not (os.getenv("JWT_PUBLIC_KEY") and SERVICE_TOKEN):
+        raise SystemExit("JWT_PUBLIC_KEY and BILLING_READ_TOKEN must be set")
     mcp.run(transport="streamable-http")
